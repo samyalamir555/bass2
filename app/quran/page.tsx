@@ -2,6 +2,7 @@ import type { Metadata } from 'next'
 import { cookies } from 'next/headers'
 import QuranExperience from '@/components/quran/quran-experience'
 import { isQuranLocale } from '@/lib/quran/i18n'
+import { getQuranAdminContext } from '@/lib/quran/admin'
 
 export const metadata: Metadata = {
   title: 'القرآن الكريم | بصيرة',
@@ -10,7 +11,7 @@ export const metadata: Metadata = {
 }
 
 export default async function QuranPage({ searchParams }: { searchParams: Promise<{ surah?: string | string[]; ayah?: string | string[] }> }) {
-  const [cookieStore, params] = await Promise.all([cookies(), searchParams])
+  const [cookieStore, params, adminContext] = await Promise.all([cookies(), searchParams, getQuranAdminContext()])
   const localeValue = cookieStore.get('basseera-quran-language')?.value
   const initialLocale = isQuranLocale(localeValue) ? localeValue : 'ar'
   const theme = cookieStore.get('basseera-theme')?.value === 'light' ? 'light' : 'dark'
@@ -28,5 +29,5 @@ export default async function QuranPage({ searchParams }: { searchParams: Promis
     ? requestedAyah
     : savedSurah === initialSurah && Number.isInteger(savedAyah) && savedAyah >= 1 && savedAyah <= 286 ? savedAyah : null
 
-  return <QuranExperience initialLocale={initialLocale} initialTheme={theme} initialSurah={initialSurah} initialAyah={initialAyah} />
+  return <QuranExperience initialLocale={initialLocale} initialTheme={theme} initialSurah={initialSurah} initialAyah={initialAyah} isAdmin={adminContext.authorized} />
 }

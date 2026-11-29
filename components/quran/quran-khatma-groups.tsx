@@ -150,8 +150,9 @@ function dateForInput(date: Date) {
   return `${year}-${month}-${day}`
 }
 
-export default function QuranKhatmaGroups({ locale, signedIn }: { locale: string; signedIn: boolean }) {
+export default function QuranKhatmaGroups({ locale, signedIn, returnPath = '/quran' }: { locale: string; signedIn: boolean; returnPath?: string }) {
   const router = useRouter()
+  const signInUrl = `/sign-in?next=${encodeURIComponent(returnPath)}`
   const language = locale === 'ar' ? 'ar' : 'en'
   const copy = copyByLanguage[language]
   const dateLocale = quranLocales.find(item => item.code === locale) ? locale : 'en'
@@ -171,7 +172,7 @@ export default function QuranKhatmaGroups({ locale, signedIn }: { locale: string
 
   async function sendRequest(path: string, method: 'POST' | 'PATCH' | 'DELETE', body: Record<string, unknown>, successMessage: string, key: string) {
     if (!signedIn) {
-      router.push('/sign-in?next=%2Fquran')
+      router.push(signInUrl)
       return
     }
 
@@ -221,7 +222,7 @@ export default function QuranKhatmaGroups({ locale, signedIn }: { locale: string
   }
 
   async function copyInviteLink(code: string) {
-    const invitation = new URL('/quran', window.location.origin)
+    const invitation = new URL(returnPath, window.location.origin)
     invitation.searchParams.set('join', code)
     try {
       await navigator.clipboard.writeText(invitation.toString())
@@ -252,7 +253,7 @@ export default function QuranKhatmaGroups({ locale, signedIn }: { locale: string
 
       {!signedIn ? <div className="quran-community-signin">
         <p>{copy.signIn}</p>
-        <button className="quran-secondary-button" type="button" onClick={() => router.push('/sign-in?next=%2Fquran')}><LogIn size={15} />{language === 'ar' ? 'تسجيل الدخول' : 'Sign in'}</button>
+        <button className="quran-secondary-button" type="button" onClick={() => router.push(signInUrl)}><LogIn size={15} />{language === 'ar' ? 'تسجيل الدخول' : 'Sign in'}</button>
       </div> : <>
         <div className="quran-group-forms">
           <form className="quran-group-form" onSubmit={event => void createGroup(event)}>

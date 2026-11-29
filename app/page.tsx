@@ -2,10 +2,19 @@ import { cookies } from 'next/headers'
 import IslamicHome from '@/components/islamic-home'
 import { isSiteLanguage } from '@/lib/language'
 import { tasbeehPhrases } from '@/lib/tasbeeh'
+import { isQuranLocale } from '@/lib/quran/i18n'
+import { getQuranAdminContext } from '@/lib/quran/admin'
 
 export default async function Page() {
-  const cookieStore = await cookies()
+  const [cookieStore, adminContext] = await Promise.all([cookies(), getQuranAdminContext()])
   const initialTheme = cookieStore.get('basseera-theme')?.value === 'light' ? 'light' : 'dark'
+  const quranLocaleCookie = cookieStore.get('basseera-quran-language')?.value
+  const initialQuranLocale = isQuranLocale(quranLocaleCookie) ? quranLocaleCookie : 'ar'
+  const savedPosition = cookieStore.get('basseera-quran-position')?.value.match(/^(\d{1,3}):(\d{1,3})$/)
+  const savedSurah = Number(savedPosition?.[1])
+  const savedAyah = Number(savedPosition?.[2])
+  const initialSurah = Number.isInteger(savedSurah) && savedSurah >= 1 && savedSurah <= 114 ? savedSurah : 1
+  const initialAyah = savedSurah === initialSurah && Number.isInteger(savedAyah) && savedAyah >= 1 && savedAyah <= 286 ? savedAyah : null
   const languageCookie = cookieStore.get('basseera-language')?.value
   const initialLanguage = isSiteLanguage(languageCookie) ? languageCookie : 'ar'
   const countValue = Number.parseInt(cookieStore.get('basseera-tasbeeh-count')?.value ?? '', 10)
@@ -14,5 +23,5 @@ export default async function Page() {
   const initialCount = Number.isInteger(countValue) && countValue >= 0 && countValue <= 999 ? countValue : 0
   const initialTarget = Number.isInteger(targetValue) && targetValue > 0 && targetValue <= 999 ? targetValue : 33
   const initialDhikr = tasbeehPhrases[phraseIndex] ?? tasbeehPhrases[0]
-  return <IslamicHome initialTheme={initialTheme} initialLanguage={initialLanguage} initialCount={initialCount} initialTarget={initialTarget} initialDhikr={initialDhikr} />
+  return <IslamicHome initialTheme={initialTheme} initialLanguage={initialLanguage} initialCount={initialCount} initialTarget={initialTarget} initialDhikr={initialDhikr} initialQuranLocale={initialQuranLocale} initialSurah={initialSurah} initialAyah={initialAyah} isAdmin={adminContext.authorized} />
 }

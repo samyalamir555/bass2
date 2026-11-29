@@ -40,6 +40,7 @@ type SurahData = SurahInfo & { ayahs: Ayah[]; edition?: { identifier: string; na
 type PageData = { number: number; ayahs: (Ayah & { surah: SurahInfo })[] }
 type DailyAyah = Ayah & { surah: SurahInfo; translation: string; translationSource: string }
 type SearchResult = { number: number; numberInSurah: number; text: string; surah: SurahInfo }
+type ReciterInfo = { identifier: string; name: string; englishName: string }
 type QuranDivision = {
   number: number
   absoluteStart: number
@@ -66,6 +67,8 @@ type QuranExperienceProps = {
   initialTheme: 'light' | 'dark'
   initialSurah: number
   initialAyah: number | null
+  isAdmin: boolean
+  embedded?: boolean
 }
 
 const quranCacheName = 'basseera-quran-public-v1'
@@ -125,7 +128,7 @@ const quranStudies = [
   'مخارج الحروف وصفاتها', 'المدود والقلقلة', 'مواضع سجود التلاوة',
 ]
 
-export default function QuranExperience({ initialLocale, initialTheme, initialSurah, initialAyah }: QuranExperienceProps) {
+export default function QuranExperience({ initialLocale, initialTheme, initialSurah, initialAyah, isAdmin, embedded = false }: QuranExperienceProps) {
   const router = useRouter()
   const { data: sessionData } = useSession()
   const user = sessionData?.user
@@ -136,6 +139,8 @@ export default function QuranExperience({ initialLocale, initialTheme, initialSu
   const copy = quranCopy[locale]
   const extraCopy = quranExtraCopy[locale]
   const direction = localeInfo.direction
+  const signInUrl = embedded ? '/sign-in?next=%2F%23quran' : '/sign-in?next=%2Fquran'
+  const PlatformRoot = embedded ? 'div' : 'main'
   const numberFormat = useMemo(() => new Intl.NumberFormat(locale), [locale])
   const [surahNumber, setSurahNumber] = useState(initialSurah)
   const [pageMode, setPageMode] = useState(false)
@@ -179,6 +184,7 @@ export default function QuranExperience({ initialLocale, initialTheme, initialSu
   const reminderNotifiedDate = useRef('')
 
   const { data: surahs, error: surahsError } = useSWR<SurahInfo[]>('/api/quran/surahs', fetcher)
+  const { data: catalogReciters } = useSWR<ReciterInfo[]>('/api/quran/reciters', fetcher)
   const { data: structure } = useSWR<QuranStructure>('/api/quran/structure', fetcher)
   const { data: dailyAyah } = useSWR<DailyAyah>(`/api/quran/daily?edition=${translationEdition}`, fetcher)
   const { data: surah, error: surahError } = useSWR<SurahData>(`/api/quran/${surahNumber}`, fetcher)
@@ -196,6 +202,7 @@ export default function QuranExperience({ initialLocale, initialTheme, initialSu
   const { data: account, error: accountError, mutate: mutateAccount } = useSWR<QuranAccount>(user ? '/api/quran/account' : null, fetcher)
   const { data: favoritesData, mutate: mutateFavorites } = useSWR<{ items: { itemType: string; itemKey: string }[] }>(user ? '/api/favorites' : null, fetcher)
   const favoriteSurahs = favoritesData?.items.filter(item => item.itemType === 'surah') ?? []
+  const availableReciters = catalogReciters?.length ? catalogReciters : quranReciters
   const isCurrentSurahFavorite = favoriteSurahs.some(item => item.itemKey === String(surahNumber))
 
   const notify = useCallback((message: string) => {
@@ -230,10 +237,12 @@ export default function QuranExperience({ initialLocale, initialTheme, initialSu
   }
 
   useEffect(() => {
-    document.documentElement.lang = locale
-    document.documentElement.dir = direction
+    if (!embedded) {
+      document.documentElement.lang = locale
+      document.documentElement.dir = direction
+    }
     document.cookie = `basseera-quran-language=${locale}; Path=/; Max-Age=31536000; SameSite=Lax`
-  }, [locale, direction])
+  }, [embedded, locale, direction])
 
   useEffect(() => {
     if (!account?.settings || settingsApplied.current) return
@@ -298,13 +307,13 @@ export default function QuranExperience({ initialLocale, initialTheme, initialSu
       surahNumber: audioSurah.number,
       surahName: audioSurah.name,
       ayahNumber: ayah.numberInSurah,
-      reciterName: quranReciters.find(item => item.identifier === reciter)?.name ?? reciter,
+      reciterName: availableReciters.find(item => item.identifier === reciter)?.name ?? reciter,
     }] : [])
     const startingIndex = tracks.findIndex(track => track.ayahNumber === audioRequest.ayahNumber)
     if (tracks.length) playQueue(tracks, Math.max(startingIndex, 0))
     else notify('Audio is unavailable for this reciter and surah.')
     setAudioRequest(null)
-  }, [audioRequest, audioSurah, notify, playQueue, reciter])
+  }, [audioRequest, audioSurah, availableReciters, notify, playQueue, reciter])
 
   const filteredSurahs = useMemo(() => {
     const query = normalize(surahFilter.trim())
@@ -347,7 +356,7 @@ export default function QuranExperience({ initialLocale, initialTheme, initialSu
   const persist = async (body: Record<string, unknown>, method: 'POST' | 'DELETE' = 'POST') => {
     if (!user) {
       notify(copy.signIn)
-      router.push('/sign-in?next=%2Fquran')
+      router.push(signInUrl)
       return false
     }
     try {
@@ -445,7 +454,7 @@ export default function QuranExperience({ initialLocale, initialTheme, initialSu
   const toggleSurahFavorite = async () => {
     if (!user) {
       notify(copy.signIn)
-      router.push('/sign-in?next=%2Fquran')
+      router.push(signInUrl)
       return
     }
     const method = isCurrentSurahFavorite ? 'DELETE' : 'POST'
@@ -585,14 +594,14 @@ export default function QuranExperience({ initialLocale, initialTheme, initialSu
   const localeFormatter = (value: number) => numberFormat.format(value)
 
   return (
-    <main className={`quran-platform${focusMode ? ' is-focus-mode' : ''}`} dir={direction} lang={locale}>
-      <header className="quran-topbar">
-        <a className="quran-brand" href="/" aria-label="Basseera home"><span className="quran-brand-mark">ب</span><span>بصيرة</span></a>
-        <nav className="quran-nav" aria-label="Quran sections">
+    <PlatformRoot className={`quran-platform${focusMode ? ' is-focus-mode' : ''}`} dir={direction} lang={locale}>
+      <header className={`quran-topbar${embedded ? ' quran-topbar-embedded' : ''}`}>
+        {!embedded && <a className="quran-brand" href="/" aria-label="Basseera home"><span className="quran-brand-mark">ب</span><span>بصيرة</span></a>}
+        {!embedded && <nav className="quran-nav" aria-label="Quran sections">
           <a href="#quran-index">{copy.index}</a>
           <a href="#quran-reader">{copy.reader}</a>
           <a href="#quran-journey">{copy.stats}</a>
-        </nav>
+        </nav>}
         <div className="quran-top-actions">
           <label className="quran-language-select" aria-label="Choose interface language">
             <Globe2 size={17} />
@@ -600,10 +609,11 @@ export default function QuranExperience({ initialLocale, initialTheme, initialSu
               {quranLocales.map(item => <option value={item.code} key={item.code}>{item.name}</option>)}
             </select>
           </label>
-          <button className="quran-icon-button" type="button" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>
+          {!embedded && <button className="quran-icon-button" type="button" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}>
             {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
-          </button>
-          {user ? <span className="quran-user-pill" aria-label={user.name}><Heart size={15} /><span className="quran-top-user-name">{user.name}</span></span> : <a className="quran-login-link" href="/sign-in?next=%2Fquran" aria-label={copy.signIn}><LogIn size={14} /><span>{copy.signIn}</span></a>}
+          </button>}
+          {isAdmin && <a className="quran-login-link" href="/admin/quran" aria-label="إدارة محتوى القرآن"><Settings2 size={14} /><span>الإدارة</span></a>}
+          {user ? <span className="quran-user-pill" aria-label={user.name}><Heart size={15} /><span className="quran-top-user-name">{user.name}</span></span> : <a className="quran-login-link" href={signInUrl} aria-label={copy.signIn}><LogIn size={14} /><span>{copy.signIn}</span></a>}
         </div>
       </header>
 
@@ -709,7 +719,7 @@ export default function QuranExperience({ initialLocale, initialTheme, initialSu
           <div className="quran-reader-toolbar">
             <label><span>{copy.index}</span><select value={surahNumber} onChange={event => openSurah(Number(event.target.value))}>{surahs?.map(item => <option value={item.number} key={item.number}>{item.number}. {item.name} — {item.englishName}</option>) ?? <option value={surahNumber}>{currentSurahName}</option>}</select></label>
             <label><span>{copy.translation}</span><select value={translationEdition} onChange={event => setTranslationEdition(event.target.value)}>{quranTranslations.map(item => <option value={item.identifier} key={item.identifier}>{item.language.toUpperCase()} · {item.name}</option>)}</select></label>
-            <label><span>{copy.reciter}</span><select value={reciter} onChange={event => setReciter(event.target.value)}>{quranReciters.map(item => <option value={item.identifier} key={item.identifier}>{item.name}</option>)}</select></label>
+            <label><span>{copy.reciter}</span><select value={reciter} onChange={event => setReciter(event.target.value)}>{availableReciters.map(item => <option value={item.identifier} key={item.identifier}>{item.name}</option>)}</select></label>
             <button className={`quran-toggle-button ${showTranslation ? 'is-on' : ''}`} type="button" aria-pressed={showTranslation} onClick={() => setShowTranslation(value => !value)}><Languages size={16} />{copy.showTranslation}</button>
             <button className="quran-toggle-button" type="button" onClick={() => void markCurrentPage()}><Check size={15} />{extraCopy.markPageRead}</button>
             <button className="quran-play-surah" type="button" onClick={() => requestAudio()} disabled={Boolean(audioRequest)}><Play size={15} />{audioRequest ? copy.loading : copy.play}</button>
@@ -815,7 +825,7 @@ export default function QuranExperience({ initialLocale, initialTheme, initialSu
           </article>
           <article className="quran-tool-card quran-bookmark-card">
             <SectionHeading icon={<Bookmark size={19} />} title={copy.bookmark} description={user ? `${account?.bookmarks.length ?? 0} · ${copy.stats}` : copy.signIn} compact />
-            {!user ? <a className="quran-secondary-button" href="/sign-in?next=%2Fquran">{copy.signIn}</a> : account?.bookmarks.length ? <>
+            {!user ? <a className="quran-secondary-button" href={signInUrl}>{copy.signIn}</a> : account?.bookmarks.length ? <>
               <label className="quran-collection-filter"><span>مجموعة العلامات</span><select value={bookmarkFilter} onChange={event => setBookmarkFilter(event.target.value)}><option value="all">كل المجموعات</option>{bookmarkCollections.map(collection => <option value={collection} key={collection}>{collection}</option>)}</select></label>
               <div className="quran-saved-list">{filteredBookmarks.slice(0, 8).map(item => {
                 const savedSurah = surahs?.find(entry => entry.number === item.surahNumber)
@@ -840,11 +850,11 @@ export default function QuranExperience({ initialLocale, initialTheme, initialSu
             <div className="quran-science-list">{quranStudies.map((study, index) => <div key={study}><span>{String(index + 1).padStart(2, '0')}</span><strong>{study}</strong></div>)}</div>
           </article>
         </section>
-        <QuranStudyLibrary />
+          <QuranStudyLibrary language={locale === 'en' ? 'en' : 'ar'} />
 
         <section className="quran-reflections-section" id="quran-reflections">
           <SectionHeading icon={<Sparkles size={20} />} title="دفتر التدبر" description="دوّن ما تفتحه لك الآيات من معانٍ وفوائد شخصية." compact />
-          {!user ? <a className="quran-secondary-button" href="/sign-in?next=%2Fquran">سجّل الدخول لحفظ تدبرك ومزامنته</a> : <div className="quran-reflections-layout">
+          {!user ? <a className="quran-secondary-button" href={signInUrl}>سجّل الدخول لحفظ تدبرك ومزامنته</a> : <div className="quran-reflections-layout">
             <form className="quran-reflection-form" onSubmit={submitReflection}>
               <label><span>عنوان الوقفة</span><input value={reflectionTitle} maxLength={120} onChange={event => setReflectionTitle(event.target.value)} required placeholder="ما الذي لفت انتباهك؟" /></label>
               <span className="quran-small-label">{selectedAyah ? `${selectedAyah.surah?.name ?? currentSurahName} · ${selectedAyah.numberInSurah}` : 'ستُربط الوقفة بالسورة الحالية'}</span>
@@ -875,7 +885,7 @@ export default function QuranExperience({ initialLocale, initialTheme, initialSu
             {user ? <>
               <QuranActivityChart data={weekData} />
               <div className="quran-monthly-metrics"><div><span>{copy.pages} · {new Intl.DateTimeFormat(locale, { month: 'long' }).format(new Date())}</span><strong>{localeFormatter(pagesThisMonth)}</strong></div><div><span>{copy.listen} · {new Intl.DateTimeFormat(locale, { month: 'long' }).format(new Date())}</span><strong>{localeFormatter(Math.round(listeningThisMonth / 60))} min</strong></div></div>
-            </> : <a className="quran-secondary-button" href="/sign-in?next=%2Fquran">{copy.signIn}</a>}
+            </> : <a className="quran-secondary-button" href={signInUrl}>{copy.signIn}</a>}
           </article>
 
           <article className="quran-personal-card quran-memorization-card">
@@ -896,14 +906,14 @@ export default function QuranExperience({ initialLocale, initialTheme, initialSu
           </article>
         </section>
 
-        <QuranKhatmaGroups locale={locale} signedIn={Boolean(user)} />
+        <QuranKhatmaGroups locale={locale} signedIn={Boolean(user)} returnPath={embedded ? '/#quran' : '/quran'} />
 
-        <footer className="quran-footer"><a href="/">بصيرة</a><span>النص والروايات الصوتية من <a href="https://alquran.cloud" target="_blank" rel="noopener noreferrer">Al Quran Cloud</a>، والتفاسير من <a href="https://quran.com" target="_blank" rel="noopener noreferrer">Quran.com</a>.</span></footer>
+        <footer className="quran-footer"><a href={embedded ? '#home' : '/'}>بصيرة</a><span>النص والروايات الصوتية من <a href="https://alquran.cloud" target="_blank" rel="noopener noreferrer">Al Quran Cloud</a>، والتفاسير من <a href="https://quran.com" target="_blank" rel="noopener noreferrer">Quran.com</a>.</span></footer>
       </div>
 
-      <a className="quran-back-top" href="#quran-title" aria-label="Back to top"><ArrowUp size={19} /></a>
+      {!embedded && <a className="quran-back-top" href="#quran-title" aria-label="Back to top"><ArrowUp size={19} /></a>}
       {toast && <div className="quran-toast" role="status"><Check size={16} />{toast}</div>}
-    </main>
+    </PlatformRoot>
   )
 }
 

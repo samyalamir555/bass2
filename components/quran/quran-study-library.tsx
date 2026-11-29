@@ -1,7 +1,20 @@
 'use client'
 
 import { useState } from 'react'
-import { BookOpen, Check, RotateCcw, Sparkles } from 'lucide-react'
+import useSWR from 'swr'
+import { BookOpen, Check, ExternalLink, RotateCcw, Sparkles } from 'lucide-react'
+import { quranContentCategories } from '@/lib/quran/content'
+
+type PublishedContent = {
+  id: string
+  category: string
+  title: string
+  body: string
+  source: string
+  sourceUrl: string | null
+  surahNumber: number | null
+  ayahNumber: number | null
+}
 
 const tajweedLessons = [
   {
@@ -36,10 +49,17 @@ const quizQuestions = [
   { question: 'كم مقدار المد الطبيعي؟', options: ['حركتان', 'أربع حركات دائماً', 'ست حركات دائماً'], answer: 0 },
 ]
 
-export default function QuranStudyLibrary() {
+async function fetchPublishedContent(url: string) {
+  const response = await fetch(url)
+  if (!response.ok) throw new Error('Unable to load published Quran content.')
+  return response.json() as Promise<{ items: PublishedContent[] }>
+}
+
+export default function QuranStudyLibrary({ language = 'ar' }: { language?: 'ar' | 'en' }) {
   const [activeLesson, setActiveLesson] = useState(0)
   const [questionIndex, setQuestionIndex] = useState(0)
   const [selectedAnswer, setSelectedAnswer] = useState<number | null>(null)
+  const { data: publishedContent } = useSWR(`/api/quran/content?language=${language}&limit=24`, fetchPublishedContent)
   const lesson = tajweedLessons[activeLesson]
   const question = quizQuestions[questionIndex]
 
@@ -53,7 +73,7 @@ export default function QuranStudyLibrary() {
     setSelectedAnswer(null)
   }
 
-  return (
+  return <>
     <section className="quran-study-grid" aria-label="تعلم التجويد وفضائل القرآن">
       <article className="quran-learning-card quran-tajweed-card">
         <div className="quran-section-heading is-compact">
@@ -113,5 +133,33 @@ export default function QuranStudyLibrary() {
         <p className="quran-source-note">قد تختلف أرقام الأحاديث باختلاف الطبعات؛ الروابط تحيل إلى مصدر التخريج.</p>
       </article>
     </section>
-  )
+
+    {publishedContent?.items.length ? <section className="mx-auto mt-5 grid max-w-7xl gap-4 rounded-3xl border border-border bg-card p-5 md:p-7" aria-labelledby="quran-library-title">
+      <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border pb-4">
+        <div className="grid gap-1">
+          <h2 id="quran-library-title" className="text-xl font-bold">مكتبة القرآن الموثّقة</h2>
+          <p className="text-sm text-muted-foreground">مواد مراجعة منشورة مع إحالاتها إلى المصادر.</p>
+        </div>
+        <span className="text-xs text-muted-foreground">{publishedContent.items.length} مادة</span>
+      </header>
+      <div className="grid gap-3 md:grid-cols-2">
+        {publishedContent.items.map(item => (
+          <article key={item.id} className="grid content-start gap-3 rounded-2xl border border-border bg-background p-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <h3 className="font-bold">{item.title}</h3>
+              <span className="rounded-full bg-muted px-3 py-1 text-xs text-muted-foreground">
+                {quranContentCategories.find(category => category.id === item.category)?.label ?? item.category}
+              </span>
+            </div>
+            <p className="whitespace-pre-wrap text-sm leading-7 text-muted-foreground">{item.body}</p>
+            {(item.surahNumber || item.ayahNumber) && <p className="text-xs text-muted-foreground">مرجع قرآني: {item.surahNumber ?? '—'}{item.ayahNumber ? `:${item.ayahNumber}` : ''}</p>}
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-3 text-xs">
+              <span className="text-muted-foreground">المصدر: {item.source}</span>
+              {item.sourceUrl && <a href={item.sourceUrl} target="_blank" rel="noopener noreferrer" className="inline-flex items-center gap-1 font-semibold text-primary underline-offset-4 hover:underline">المصدر الأصلي <ExternalLink aria-hidden="true" /></a>}
+            </div>
+          </article>
+        ))}
+      </div>
+    </section> : null}
+  </>
 }
