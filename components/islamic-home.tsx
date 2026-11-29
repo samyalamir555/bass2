@@ -351,7 +351,7 @@ export default function IslamicHome({ initialTheme, initialLanguage, initialCoun
       </section>
 
       <section className="quran-home-section" id="quran" aria-label="القرآن الكريم">
-        <QuranExperience initialLocale={initialQuranLocale} initialTheme={initialTheme} initialSurah={initialSurah} initialAyah={initialAyah} isAdmin={isAdmin} embedded />
+        <QuranExperience initialLocale={initialQuranLocale} controlledLocale={language} initialTheme={initialTheme} initialSurah={initialSurah} initialAyah={initialAyah} isAdmin={isAdmin} embedded />
       </section>
 
       <section className="section adhkar-section" id="adhkar">
