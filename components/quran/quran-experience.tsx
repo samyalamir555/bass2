@@ -146,7 +146,9 @@ export default function QuranExperience({ initialLocale, controlledLocale, initi
   const [surahNumber, setSurahNumber] = useState(initialSurah)
   const [pageMode, setPageMode] = useState(false)
   const [pageNumber, setPageNumber] = useState(1)
-  const translationEdition = localeInfo.translation
+  const [translationLocale, setTranslationLocale] = useState<QuranLocale>((controlledLocale ?? initialLocale) === 'ar' ? 'en' : (controlledLocale ?? initialLocale))
+  const translationInfo = quranLocales.find(item => item.code === translationLocale) ?? quranLocales[0]
+  const translationEdition = translationInfo.translation
   const [tafsirEdition, setTafsirEdition] = useState('ar.muyassar')
   const [reciter, setReciter] = useState('ar.alafasy')
   const [fontScale, setFontScale] = useState(100)
@@ -675,6 +677,8 @@ export default function QuranExperience({ initialLocale, controlledLocale, initi
           </article>
         </section>
 
+        <details className="quran-index-disclosure">
+          <summary>تصفح السور والأجزاء والأحزاب</summary>
         <section className="quran-index-section" id="quran-index" aria-labelledby="quran-index-title">
           <SectionHeading id="quran-index-title" icon={<BookOpen size={20} />} title={copy.index} description={copy.search} />
           <div className="quran-directory-tools">
@@ -715,14 +719,20 @@ export default function QuranExperience({ initialLocale, controlledLocale, initi
             </button>
           })}</div> : <div className="quran-loading-panel">{copy.loading}</div>}
         </section>
+        </details>
 
         <section className="quran-reader-section" id="quran-reader" aria-labelledby="quran-reader-title">
           <SectionHeading id="quran-reader-title" icon={<Languages size={20} />} title={copy.reader} description={copy.subtitle} />
+          <p className="quran-source-note">النص والتلاوات من <a href="https://alquran.cloud" target="_blank" rel="noopener noreferrer">Al Quran Cloud</a>، والتفاسير من <a href="https://quran.com" target="_blank" rel="noopener noreferrer">Quran.com</a>.</p>
           <div className="quran-reader-toolbar">
             <label><span>{copy.index}</span><select value={surahNumber} onChange={event => openSurah(Number(event.target.value))}>{surahs?.map(item => <option value={item.number} key={item.number}>{item.number}. {item.name} — {item.englishName}</option>) ?? <option value={surahNumber}>{currentSurahName}</option>}</select></label>
-            <div className="quran-reader-language" aria-label={`${copy.translation}: ${localeInfo.name}`} lang={locale} dir={direction}><span>{copy.translation}</span><strong>{localeInfo.name}</strong></div>
+            <label><span>{copy.translation}</span><select value={translationLocale} onChange={event => { const next = event.target.value; if (isQuranLocale(next)) { setTranslationLocale(next); setShowTranslation(true) } }}>{quranLocales.filter(item => item.code !== 'ar').map(item => <option value={item.code} key={item.code}>{item.name}</option>)}</select></label>
             <label><span>{copy.reciter}</span><select value={reciter} onChange={event => setReciter(event.target.value)}>{availableReciters.map(item => <option value={item.identifier} key={item.identifier}>{item.name}</option>)}</select></label>
-            {locale !== 'ar' && <button className={`quran-toggle-button ${showTranslation ? 'is-on' : ''}`} type="button" aria-pressed={showTranslation} onClick={() => setShowTranslation(value => !value)}><Languages size={16} />{copy.showTranslation}</button>}
+            <label><span>الجزء</span><select value="" onChange={event => { const item = structure?.juzs.find(entry => entry.number === Number(event.target.value)); if (item) openReference(item.start.surah, item.start.ayah) }}><option value="">اختر الجزء</option>{structure?.juzs.map(item => <option value={item.number} key={item.number}>الجزء {localeFormatter(item.number)}</option>)}</select></label>
+            <label><span>الحزب</span><select value="" onChange={event => { const item = structure?.hizbs.find(entry => entry.number === Number(event.target.value)); if (item) openReference(item.start.surah, item.start.ayah) }}><option value="">اختر الحزب</option>{structure?.hizbs.map(item => <option value={item.number} key={item.number}>الحزب {localeFormatter(item.number)}</option>)}</select></label>
+            <label><span>ربع الحزب</span><select value="" onChange={event => { const item = structure?.quarters.find(entry => entry.number === Number(event.target.value)); if (item) openReference(item.start.surah, item.start.ayah) }}><option value="">اختر الربع</option>{structure?.quarters.map(item => <option value={item.number} key={item.number}>الربع {localeFormatter(item.number)}</option>)}</select></label>
+            <label><span>الآية</span><select value="" onChange={event => { const ayah = Number(event.target.value); if (ayah) openReference(surahNumber, ayah) }}><option value="">اختر الآية</option>{surah?.ayahs.map(item => <option value={item.numberInSurah} key={item.number}>{localeFormatter(item.numberInSurah)}</option>)}</select></label>
+            <button className={`quran-toggle-button ${showTranslation ? 'is-on' : ''}`} type="button" aria-pressed={showTranslation} onClick={() => setShowTranslation(value => !value)}><Languages size={16} />{copy.showTranslation}</button>
             <button className="quran-toggle-button" type="button" onClick={() => void markCurrentPage()}><Check size={15} />{extraCopy.markPageRead}</button>
             <button className="quran-play-surah" type="button" onClick={() => requestAudio()} disabled={Boolean(audioRequest)}><Play size={15} />{audioRequest ? copy.loading : copy.play}</button>
           </div>
@@ -780,7 +790,7 @@ export default function QuranExperience({ initialLocale, controlledLocale, initi
                       <span className="quran-arabic-text">{ayah.text}</span>
                       <span className="quran-ornamental-ayah" aria-hidden="true">۞ {localeFormatter(ayah.numberInSurah)}</span>
                     </span>
-                    {showTranslation && <span className="quran-translation-text" lang={locale}>{translationAyah?.text ?? (readerTranslationAyahs ? '' : copy.loading)}</span>}
+                    {showTranslation && <span className="quran-translation-text" lang={translationLocale === 'ar' ? 'en' : translationLocale} dir={translationInfo.direction}>{translationAyah?.text ?? (readerTranslationAyahs ? '' : copy.loading)}</span>}
                     {isSelected && <span className="quran-ayah-actions">
                       <button type="button" onClick={() => selectAyah(ayah, ayahSurahNumber)}><BookOpen size={14} />{copy.tafsir}</button>
                       <button type="button" onClick={() => requestAudio(ayah.numberInSurah, ayahSurahNumber)}><Play size={14} />{copy.listen}</button>
@@ -854,7 +864,7 @@ export default function QuranExperience({ initialLocale, controlledLocale, initi
           <QuranStudyLibrary language={locale === 'en' ? 'en' : 'ar'} />
 
         <section className="quran-reflections-section" id="quran-reflections">
-          <SectionHeading icon={<Sparkles size={20} />} title="دفتر التدبر" description="دوّن ما تفتحه لك الآيات من معانٍ وفوائد شخصية." compact />
+          <SectionHeading icon={<Sparkles size={20} />} title="دفتر التدبر" description="دوّن خواطرك وفوائدك الشخصية؛ هذه الملاحظات ليست تفسيرًا شرعيًا معتمدًا." compact />
           {!user ? <a className="quran-secondary-button" href={signInUrl}>سجّل الدخول لحفظ تدبرك ومزامنته</a> : <div className="quran-reflections-layout">
             <form className="quran-reflection-form" onSubmit={submitReflection}>
               <label><span>عنوان الوقفة</span><input value={reflectionTitle} maxLength={120} onChange={event => setReflectionTitle(event.target.value)} required placeholder="ما الذي لفت انتباهك؟" /></label>
@@ -909,7 +919,7 @@ export default function QuranExperience({ initialLocale, controlledLocale, initi
 
         <QuranKhatmaGroups locale={locale} signedIn={Boolean(user)} returnPath={embedded ? '/#quran' : '/quran'} />
 
-        <footer className="quran-footer"><a href={embedded ? '#home' : '/'}>بصيرة</a><span>النص والروايات الصوتية من <a href="https://alquran.cloud" target="_blank" rel="noopener noreferrer">Al Quran Cloud</a>، والتفاسير من <a href="https://quran.com" target="_blank" rel="noopener noreferrer">Quran.com</a>.</span></footer>
+        {!embedded && <footer className="quran-footer"><a href="/">بصيرة</a><span>النص والروايات الصوتية من <a href="https://alquran.cloud" target="_blank" rel="noopener noreferrer">Al Quran Cloud</a>، والتفاسير من <a href="https://quran.com" target="_blank" rel="noopener noreferrer">Quran.com</a>.</span></footer>}
       </div>
 
       {!embedded && <a className="quran-back-top" href="#quran-title" aria-label="Back to top"><ArrowUp size={19} /></a>}
