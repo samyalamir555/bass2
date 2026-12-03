@@ -917,7 +917,7 @@ export default function QuranExperience({ initialLocale, controlledLocale, initi
           </article>
         </section>
 
-        <QuranKhatmaGroups locale={locale} signedIn={Boolean(user)} returnPath={embedded ? '/#quran' : '/quran'} />
+        <QuranKhatmaGroups locale={locale} userId={user?.id} returnPath={embedded ? '/#quran' : '/quran'} />
 
         {!embedded && <footer className="quran-footer"><a href="/">بصيرة</a><span>النص والروايات الصوتية من <a href="https://alquran.cloud" target="_blank" rel="noopener noreferrer">Al Quran Cloud</a>، والتفاسير من <a href="https://quran.com" target="_blank" rel="noopener noreferrer">Quran.com</a>.</span></footer>}
       </div>

@@ -1,10 +1,11 @@
 'use client'
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import useSWR from 'swr'
 import { useRouter } from 'next/navigation'
 import { BookOpen, Check, Copy, Link2, LogIn, Plus, UsersRound } from 'lucide-react'
 import { quranLocales } from '@/lib/quran/i18n'
+import { QuranGroupRealtime } from '@/components/quran/quran-group-realtime'
 
 type QuranKhatmaGroup = {
   id: string
@@ -153,12 +154,14 @@ function dateForInput(date: Date) {
   return `${year}-${month}-${day}`
 }
 
-export default function QuranKhatmaGroups({ locale, signedIn, returnPath = '/quran' }: { locale: string; signedIn: boolean; returnPath?: string }) {
+export default function QuranKhatmaGroups({ locale, userId, returnPath = '/quran' }: { locale: string; userId?: string; returnPath?: string }) {
   const router = useRouter()
+  const signedIn = Boolean(userId)
   const language = locale === 'ar' ? 'ar' : 'en'
   const copy = copyByLanguage[language]
   const dateLocale = quranLocales.find(item => item.code === locale) ? locale : 'en'
-  const { data: groups = [], error, isLoading, mutate } = useSWR<QuranKhatmaGroup[]>(signedIn ? '/api/quran/groups' : null, fetchGroups)
+  const { data: groups = [], error, isLoading, mutate } = useSWR<QuranKhatmaGroup[]>(userId ? ['/api/quran/groups', userId] : null, fetchGroups, { refreshInterval: 30000 })
+  const refreshGroups = useCallback(() => { void mutate() }, [mutate])
   const [groupName, setGroupName] = useState('')
   const [duration, setDuration] = useState(30)
   const [inviteCode, setInviteCode] = useState('')
@@ -205,6 +208,11 @@ export default function QuranKhatmaGroups({ locale, signedIn, returnPath = '/qur
       setStatus(successMessage)
       if (body.action === 'create') setGroupName('')
       if (body.action === 'join') setInviteCode('')
+      if (method === 'PATCH') setPageDrafts(current => {
+        const next = { ...current }
+        delete next[key.replace(/^progress-/, '')]
+        return next
+      })
       if (method === 'DELETE') setPageDrafts(current => {
         const next = { ...current }
         delete next[key]
@@ -286,6 +294,7 @@ export default function QuranKhatmaGroups({ locale, signedIn, returnPath = '/qur
           </form>
         </div>
 
+        {userId ? <QuranGroupRealtime userId={userId} onChange={refreshGroups} locale={language} /> : null}
         {isLoading ? <p className="quran-community-message">{copy.loading}</p> : null}
         {error ? <p className="quran-community-message is-error" role="alert">{copy.loadError}</p> : null}
         {errorMessage ? <p className="quran-community-message is-error" role="alert">{errorMessage}</p> : null}
@@ -295,7 +304,7 @@ export default function QuranKhatmaGroups({ locale, signedIn, returnPath = '/qur
           {groups.map(group => {
             const progress = Math.min(100, Math.round((group.currentPage / 604) * 100))
             const isOwner = group.role === 'owner'
-            const page = pageDrafts[group.id] ?? group.currentPage
+            const page = Math.max(group.currentPage, pageDrafts[group.id] ?? group.currentPage)
             const targetDate = new Date(`${group.targetDate}T00:00:00`)
             return <article className="quran-group-card" key={group.id}>
               <div className="quran-group-card-head">
