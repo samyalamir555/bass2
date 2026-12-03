@@ -4,7 +4,7 @@ import { NextResponse } from 'next/server'
 import { headers } from 'next/headers'
 import { auth } from '@/lib/auth'
 import { db } from '@/lib/db'
-import { quranKhatmaGroupMembers, quranKhatmaGroups } from '@/lib/db/schema'
+import { quranKhatmaGroupMembers, quranKhatmaGroups, user } from '@/lib/db/schema'
 
 async function getUserId() {
   const session = await auth.api.getSession({ headers: await headers() })
@@ -21,9 +21,20 @@ function validDate(value: unknown): value is string {
   return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   const userId = await getUserId()
   if (!userId) return NextResponse.json({ error: 'Sign in to view your Quran groups.' }, { status: 401 })
+
+  const inviteCode = new URL(request.url).searchParams.get('invite')?.trim().toUpperCase()
+  if (inviteCode) {
+    if (!/^[A-Z0-9_-]{8,32}$/.test(inviteCode)) return NextResponse.json({ error: 'Invalid invite code.' }, { status: 400 })
+    const [group] = await db.select({ id: quranKhatmaGroups.id, name: quranKhatmaGroups.name })
+      .from(quranKhatmaGroups).where(eq(quranKhatmaGroups.inviteCode, inviteCode)).limit(1)
+    if (!group) return NextResponse.json({ error: 'No group was found for that invite code.' }, { status: 404 })
+    const [count] = await db.select({ memberCount: sql<number>`count(*)::int` }).from(quranKhatmaGroupMembers)
+      .where(eq(quranKhatmaGroupMembers.groupId, group.id))
+    return NextResponse.json({ name: group.name, memberCount: Number(count?.memberCount ?? 0) }, { headers: { 'Cache-Control': 'private, no-store' } })
+  }
 
   const memberships = await db.select({
     id: quranKhatmaGroups.id,
@@ -49,9 +60,17 @@ export async function GET() {
     .where(inArray(quranKhatmaGroupMembers.groupId, groupIds))
     .groupBy(quranKhatmaGroupMembers.groupId) : []
   const countByGroup = new Map(counts.map(item => [item.groupId, Number(item.memberCount)]))
+  const members = groupIds.length ? await db.select({
+    groupId: quranKhatmaGroupMembers.groupId,
+    userId: quranKhatmaGroupMembers.userId,
+    role: quranKhatmaGroupMembers.role,
+    name: user.name,
+  }).from(quranKhatmaGroupMembers)
+    .innerJoin(user, eq(quranKhatmaGroupMembers.userId, user.id))
+    .where(inArray(quranKhatmaGroupMembers.groupId, groupIds)) : []
 
   return NextResponse.json({
-    groups: memberships.map(group => ({ ...group, memberCount: countByGroup.get(group.id) ?? 0 })),
+    groups: memberships.map(group => ({ ...group, memberCount: countByGroup.get(group.id) ?? 0, members: members.filter(member => member.groupId === group.id).map(({ groupId: _groupId, ...member }) => member) })),
   }, { headers: { 'Cache-Control': 'private, no-store' } })
 }
 
