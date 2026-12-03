@@ -105,7 +105,6 @@ const fetcher = async (url: string) => {
   }
 }
 
-const normalize = (value: string) => value.normalize('NFKD').replace(/[\u064B-\u065F\u0670\u0640]/g, '').toLocaleLowerCase()
 const localDateKey = (date: Date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 const toLocalDateInput = (date: Date) => localDateKey(date)
 
@@ -167,9 +166,6 @@ export default function QuranExperience({ initialLocale, controlledLocale, initi
   const [editingReflectionId, setEditingReflectionId] = useState<string | null>(null)
   const [searchText, setSearchText] = useState('')
   const searchEdition = locale === 'ar' ? 'quran-uthmani' : localeInfo.translation
-  const [surahFilter, setSurahFilter] = useState('')
-  const [surahSort, setSurahSort] = useState<'order' | 'name'>('order')
-  const [divisionMode, setDivisionMode] = useState<'juzs' | 'hizbs' | 'quarters'>('juzs')
   const [selectedAyah, setSelectedAyah] = useState<Ayah | null>(null)
   const [pendingAyah, setPendingAyah] = useState<{ surahNumber: number; ayahNumber: number } | null>(initialAyah ? { surahNumber: initialSurah, ayahNumber: initialAyah } : null)
   const [audioRequest, setAudioRequest] = useState<{ surahNumber: number; ayahNumber: number } | null>(null)
@@ -186,7 +182,7 @@ export default function QuranExperience({ initialLocale, controlledLocale, initi
   const reminderTimer = useRef<number | null>(null)
   const reminderNotifiedDate = useRef('')
 
-  const { data: surahs, error: surahsError } = useSWR<SurahInfo[]>('/api/quran/surahs', fetcher)
+  const { data: surahs } = useSWR<SurahInfo[]>('/api/quran/surahs', fetcher)
   const { data: catalogReciters } = useSWR<ReciterInfo[]>('/api/quran/reciters', fetcher)
   const { data: structure } = useSWR<QuranStructure>('/api/quran/structure', fetcher)
   const { data: dailyAyah } = useSWR<DailyAyah>(`/api/quran/daily?edition=${translationEdition}`, fetcher)
@@ -325,13 +321,6 @@ export default function QuranExperience({ initialLocale, controlledLocale, initi
     setAudioRequest(null)
   }, [audioRequest, audioSurah, availableReciters, notify, playQueue, reciter])
 
-  const filteredSurahs = useMemo(() => {
-    const query = normalize(surahFilter.trim())
-    const matches = (surahs ?? []).filter(item => !query || normalize(`${item.name} ${item.englishName} ${item.englishNameTranslation} ${item.number}`).includes(query))
-    return [...matches].sort((a, b) => surahSort === 'order' ? a.number - b.number : localeInfo.direction === 'rtl' ? a.name.localeCompare(b.name, locale) : a.englishName.localeCompare(b.englishName, locale))
-  }, [surahs, surahFilter, surahSort, locale])
-
-  const divisionItems = structure?.[divisionMode] ?? []
   const readerAyahs = pageMode ? readerPage?.ayahs ?? [] : surah?.ayahs ?? []
   const readerTranslationAyahs = pageMode ? translatedPage?.ayahs : translation?.ayahs
   const bookmarkCollections = [...new Set(account?.bookmarks.map(item => item.collection) ?? ['المفضلة'])]
@@ -602,7 +591,6 @@ export default function QuranExperience({ initialLocale, controlledLocale, initi
       <header className={`quran-topbar${embedded ? ' quran-topbar-embedded' : ''}`}>
         {!embedded && <a className="quran-brand" href="/" aria-label="Basseera home"><span className="quran-brand-mark">ب</span><span>بصيرة</span></a>}
         {!embedded && <nav className="quran-nav" aria-label="Quran sections">
-          <a href="#quran-index">{copy.index}</a>
           <a href="#quran-reader">{copy.reader}</a>
           <a href="#quran-journey">{copy.stats}</a>
         </nav>}
@@ -676,50 +664,6 @@ export default function QuranExperience({ initialLocale, controlledLocale, initi
             </div>
           </article>
         </section>
-
-        <details className="quran-index-disclosure">
-          <summary>تصفح السور والأجزاء والأحزاب</summary>
-        <section className="quran-index-section" id="quran-index" aria-labelledby="quran-index-title">
-          <SectionHeading id="quran-index-title" icon={<BookOpen size={20} />} title={copy.index} description={copy.search} />
-          <div className="quran-directory-tools">
-            <label className="quran-search-field">
-              <Search size={18} />
-              <span className="sr-only">{copy.search}</span>
-              <input value={surahFilter} onChange={event => setSurahFilter(event.target.value)} placeholder={copy.search} />
-            </label>
-            <label className="quran-sort-select"><span className="sr-only">{copy.index}</span><select value={surahSort} onChange={event => setSurahSort(event.target.value as typeof surahSort)}><option value="order">{extraCopy.mushafOrder}</option><option value="name">{extraCopy.alphabetical}</option></select></label>
-            <span className="quran-count-pill">{surahs ? localeFormatter(surahs.length) : '114'} / 114</span>
-          </div>
-          {surahsError && <p className="quran-error-message" role="status">{copy.noResults}</p>}
-          <div className="quran-surah-grid">
-            {filteredSurahs.map(item => (
-              <button className={`quran-surah-card ${item.number === surahNumber ? 'is-active' : ''}`} key={item.number} type="button" onClick={() => openSurah(item.number)} aria-pressed={item.number === surahNumber}>
-                <span className="quran-surah-number">{localeFormatter(item.number)}</span>
-                <span className="quran-surah-names"><strong>{item.name}</strong><small>{item.englishName} · {localeFormatter(item.numberOfAyahs)} {copy.verses}</small></span>
-                <span className="quran-surah-type">{item.revelationType === 'Meccan' ? 'مكية' : 'مدنية'}</span>
-              </button>
-            ))}
-            {!filteredSurahs.length && <p className="quran-empty-state">{surahs ? copy.noResults : copy.loading}</p>}
-          </div>
-        </section>
-
-        <section className="quran-division-section" id="quran-divisions" aria-labelledby="quran-divisions-title">
-          <div className="quran-division-header">
-            <SectionHeading id="quran-divisions-title" icon={<BookOpen size={20} />} title={copy.parts} description={copy.subtitle} />
-            <label className="quran-division-select"><span className="sr-only">{copy.index}</span><select value={divisionMode} onChange={event => setDivisionMode(event.target.value as typeof divisionMode)}><option value="juzs">{copy.parts} · 30</option><option value="hizbs">Hizb · 60</option><option value="quarters">Quarter · 240</option></select></label>
-          </div>
-          {structure ? <div className="quran-division-grid">{divisionItems.map(item => {
-            const progress = currentPosition < item.absoluteStart ? 0 : currentPosition >= item.absoluteEnd ? 100 : Math.round(((currentPosition - item.absoluteStart + 1) / (item.absoluteEnd - item.absoluteStart + 1)) * 100)
-            const label = divisionMode === 'juzs' ? copy.parts : divisionMode === 'hizbs' ? 'Hizb' : 'Quarter'
-            return <button className="quran-division-card" type="button" key={`${divisionMode}-${item.number}`} onClick={() => openReference(item.start.surah, item.start.ayah)}>
-              <span className="quran-division-title"><strong>{label} {localeFormatter(item.number)}</strong><small>{item.pageCount} {copy.pages}</small></span>
-              <span className="quran-division-range"><span>{item.start.surahName} · {localeFormatter(item.start.ayah)}</span><span aria-hidden="true">→</span><span>{item.end.surahName} · {localeFormatter(item.end.ayah)}</span></span>
-              <span className="quran-division-pages">{localeFormatter(item.startPage)}–{localeFormatter(item.endPage)}</span>
-              <span className="quran-progress-track" role="progressbar" aria-label={`${label} ${item.number}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress}><span style={{ width: `${progress}%` }} /></span>
-            </button>
-          })}</div> : <div className="quran-loading-panel">{copy.loading}</div>}
-        </section>
-        </details>
 
         <section className="quran-reader-section" id="quran-reader" aria-labelledby="quran-reader-title">
           <SectionHeading id="quran-reader-title" icon={<Languages size={20} />} title={copy.reader} description={copy.subtitle} />
@@ -830,7 +774,7 @@ export default function QuranExperience({ initialLocale, controlledLocale, initi
             </div>
             {searchKey && <div className="quran-search-results" aria-live="polite">
               {searchError && <p className="quran-error-message">{copy.noResults}</p>}
-              {searchResults?.slice(0, 8).map(result => <button type="button" key={result.number} onClick={() => openReference(result.surah.number, result.numberInSurah)}><span className="quran-result-ref">{result.surah.name} · {localeFormatter(result.numberInSurah)}</span><span>{result.text}</span></button>)}
+              {searchResults?.map(result => <button type="button" key={result.number} onClick={() => openReference(result.surah.number, result.numberInSurah)}><span className="quran-result-ref">{result.surah.name} · {localeFormatter(result.numberInSurah)}</span><span>{result.text}</span></button>)}
               {searchResults?.length === 0 && <p className="quran-empty-state">{copy.noResults}</p>}
             </div>}
           </article>
