@@ -1,10 +1,11 @@
 'use client'
 
-import { useEffect, useState, type FormEvent } from 'react'
+import { useCallback, useEffect, useState, type FormEvent } from 'react'
 import useSWR from 'swr'
 import { useRouter } from 'next/navigation'
 import { BookOpen, Check, Copy, Link2, LogIn, Plus, UsersRound } from 'lucide-react'
 import { quranLocales } from '@/lib/quran/i18n'
+import { QuranGroupRealtime } from '@/components/quran/quran-group-realtime'
 
 type QuranKhatmaGroup = {
   id: string
@@ -16,7 +17,10 @@ type QuranKhatmaGroup = {
   currentPage: number
   role: string
   memberCount: number
+  members: { userId: string; name: string; role: string }[]
 }
+
+type InvitationPreview = { name: string; memberCount: number }
 
 type Copy = {
   title: string
@@ -150,12 +154,14 @@ function dateForInput(date: Date) {
   return `${year}-${month}-${day}`
 }
 
-export default function QuranKhatmaGroups({ locale, signedIn }: { locale: string; signedIn: boolean }) {
+export default function QuranKhatmaGroups({ locale, userId, returnPath = '/quran' }: { locale: string; userId?: string; returnPath?: string }) {
   const router = useRouter()
+  const signedIn = Boolean(userId)
   const language = locale === 'ar' ? 'ar' : 'en'
   const copy = copyByLanguage[language]
   const dateLocale = quranLocales.find(item => item.code === locale) ? locale : 'en'
-  const { data: groups = [], error, isLoading, mutate } = useSWR<QuranKhatmaGroup[]>(signedIn ? '/api/quran/groups' : null, fetchGroups)
+  const { data: groups = [], error, isLoading, mutate } = useSWR<QuranKhatmaGroup[]>(userId ? ['/api/quran/groups', userId] : null, fetchGroups, { refreshInterval: 30000 })
+  const refreshGroups = useCallback(() => { void mutate() }, [mutate])
   const [groupName, setGroupName] = useState('')
   const [duration, setDuration] = useState(30)
   const [inviteCode, setInviteCode] = useState('')
@@ -163,6 +169,18 @@ export default function QuranKhatmaGroups({ locale, signedIn }: { locale: string
   const [busyKey, setBusyKey] = useState('')
   const [status, setStatus] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
+  const validInvite = /^[A-Z0-9_-]{8,32}$/.test(inviteCode.trim())
+  const { data: invitation, error: invitationError, isLoading: invitationLoading } = useSWR<InvitationPreview>(
+    signedIn && validInvite ? `/api/quran/groups?invite=${encodeURIComponent(inviteCode.trim())}` : null,
+    async url => {
+      const response = await fetch(url)
+      if (!response.ok) throw new Error('Invalid invitation')
+      return response.json()
+    },
+    { shouldRetryOnError: false },
+  )
+  const nextPath = inviteCode ? `${returnPath.split('#')[0]}?join=${encodeURIComponent(inviteCode)}${returnPath.includes('#') ? `#${returnPath.split('#')[1]}` : ''}` : returnPath
+  const signInUrl = `/sign-in?next=${encodeURIComponent(nextPath)}`
 
   useEffect(() => {
     const code = new URLSearchParams(window.location.search).get('join')
@@ -171,7 +189,7 @@ export default function QuranKhatmaGroups({ locale, signedIn }: { locale: string
 
   async function sendRequest(path: string, method: 'POST' | 'PATCH' | 'DELETE', body: Record<string, unknown>, successMessage: string, key: string) {
     if (!signedIn) {
-      router.push('/sign-in?next=%2Fquran')
+      router.push(signInUrl)
       return
     }
 
@@ -190,6 +208,11 @@ export default function QuranKhatmaGroups({ locale, signedIn }: { locale: string
       setStatus(successMessage)
       if (body.action === 'create') setGroupName('')
       if (body.action === 'join') setInviteCode('')
+      if (method === 'PATCH') setPageDrafts(current => {
+        const next = { ...current }
+        delete next[key.replace(/^progress-/, '')]
+        return next
+      })
       if (method === 'DELETE') setPageDrafts(current => {
         const next = { ...current }
         delete next[key]
@@ -221,7 +244,7 @@ export default function QuranKhatmaGroups({ locale, signedIn }: { locale: string
   }
 
   async function copyInviteLink(code: string) {
-    const invitation = new URL('/quran', window.location.origin)
+    const invitation = new URL(returnPath, window.location.origin)
     invitation.searchParams.set('join', code)
     try {
       await navigator.clipboard.writeText(invitation.toString())
@@ -252,7 +275,7 @@ export default function QuranKhatmaGroups({ locale, signedIn }: { locale: string
 
       {!signedIn ? <div className="quran-community-signin">
         <p>{copy.signIn}</p>
-        <button className="quran-secondary-button" type="button" onClick={() => router.push('/sign-in?next=%2Fquran')}><LogIn size={15} />{language === 'ar' ? 'تسجيل الدخول' : 'Sign in'}</button>
+        <button className="quran-secondary-button" type="button" onClick={() => router.push(signInUrl)}><LogIn size={15} />{language === 'ar' ? 'تسجيل الدخول' : 'Sign in'}</button>
       </div> : <>
         <div className="quran-group-forms">
           <form className="quran-group-form" onSubmit={event => void createGroup(event)}>
@@ -264,10 +287,14 @@ export default function QuranKhatmaGroups({ locale, signedIn }: { locale: string
           <form className="quran-group-form" onSubmit={event => void joinGroup(event)}>
             <h3><Link2 size={16} />{copy.joinTitle}</h3>
             <label><span>{copy.inviteCode}</span><input value={inviteCode} maxLength={32} autoCapitalize="characters" onChange={event => setInviteCode(event.target.value.toUpperCase())} placeholder={copy.invitePlaceholder} required /></label>
-            <button className="quran-secondary-button" type="submit" disabled={busyKey === 'join'}>{copy.join}</button>
+            {invitationLoading && <p role="status">{language === 'ar' ? 'جارٍ التحقق من الرمز…' : 'Checking invitation…'}</p>}
+            {invitation && <p role="status"><strong>{invitation.name}</strong> · {invitation.memberCount} {copy.members}</p>}
+            {invitationError && <p role="alert">{language === 'ar' ? 'لم يتم العثور على غرفة بهذا الرمز.' : 'No group was found for this code.'}</p>}
+            <button className="quran-secondary-button" type="submit" disabled={Boolean(busyKey) || !invitation}>{copy.join}</button>
           </form>
         </div>
 
+        {userId ? <QuranGroupRealtime userId={userId} onChange={refreshGroups} locale={language} /> : null}
         {isLoading ? <p className="quran-community-message">{copy.loading}</p> : null}
         {error ? <p className="quran-community-message is-error" role="alert">{copy.loadError}</p> : null}
         {errorMessage ? <p className="quran-community-message is-error" role="alert">{errorMessage}</p> : null}
@@ -277,13 +304,15 @@ export default function QuranKhatmaGroups({ locale, signedIn }: { locale: string
           {groups.map(group => {
             const progress = Math.min(100, Math.round((group.currentPage / 604) * 100))
             const isOwner = group.role === 'owner'
-            const page = pageDrafts[group.id] ?? group.currentPage
+            const page = Math.max(group.currentPage, pageDrafts[group.id] ?? group.currentPage)
             const targetDate = new Date(`${group.targetDate}T00:00:00`)
             return <article className="quran-group-card" key={group.id}>
               <div className="quran-group-card-head">
                 <div><span className="quran-group-role">{isOwner ? copy.owner : copy.member}</span><h3>{group.name}</h3></div>
                 <span className="quran-group-count"><UsersRound size={14} />{new Intl.NumberFormat(dateLocale).format(group.memberCount)} {copy.members}</span>
               </div>
+              <div className="quran-group-meta"><span>{copy.inviteCode}: <bdi>{group.inviteCode}</bdi></span></div>
+              <div className="quran-group-meta"><UsersRound size={14} /><span>{group.members.map(member => `${member.name}${member.role === 'owner' ? ` (${copy.owner})` : ''}`).join('، ')}</span></div>
               <div className="quran-group-progress-label"><span>{copy.progress}</span><strong>{new Intl.NumberFormat(dateLocale).format(group.currentPage)} / 604 · {progress}%</strong></div>
               <div className="quran-group-progress-track" role="progressbar" aria-label={`${copy.progress}: ${progress}%`} aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}><span style={{ width: `${progress}%` }} /></div>
               <div className="quran-group-meta"><BookOpen size={14} /><span>{copy.daysLeft}: {new Intl.DateTimeFormat(dateLocale, { day: 'numeric', month: 'short', year: 'numeric' }).format(targetDate)}</span></div>

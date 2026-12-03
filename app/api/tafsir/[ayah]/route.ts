@@ -1,5 +1,8 @@
+import { and, eq } from 'drizzle-orm'
 import { NextResponse } from 'next/server'
-import { quranTafsirs } from '@/lib/quran/catalog'
+import { db } from '@/lib/db'
+import { quranTafsirs as quranTafsirCatalog } from '@/lib/db/schema'
+import { quranTafsirs as fallbackTafsirs } from '@/lib/quran/catalog'
 
 function toPlainText(value: string) {
   return value
@@ -23,9 +26,28 @@ export async function GET(request: Request, context: { params: Promise<{ ayah: s
   const { ayah } = await context.params
   const number = Number(ayah)
   const edition = new URL(request.url).searchParams.get('edition') ?? 'ar.muyassar'
-  const tafsir = quranTafsirs.find(item => item.identifier === edition)
   if (!Number.isInteger(number) || number < 1 || number > 6236) {
     return NextResponse.json({ error: 'Ayah number must be between 1 and 6236.' }, { status: 400 })
+  }
+
+  let tafsir: { identifier: string; resourceId: number; name: string; source: string; sourceUrl: string } | undefined
+  try {
+    const [storedTafsir] = await db.select({
+      identifier: quranTafsirCatalog.identifier,
+      resourceId: quranTafsirCatalog.resourceId,
+      name: quranTafsirCatalog.name,
+      source: quranTafsirCatalog.source,
+      sourceUrl: quranTafsirCatalog.sourceUrl,
+    }).from(quranTafsirCatalog)
+      .where(and(eq(quranTafsirCatalog.identifier, edition), eq(quranTafsirCatalog.isActive, true)))
+      .limit(1)
+    tafsir = storedTafsir
+  } catch {
+    // Use the curated source catalog when the database is unavailable.
+  }
+  if (!tafsir) {
+    const fallback = fallbackTafsirs.find(item => item.identifier === edition)
+    if (fallback) tafsir = { ...fallback, sourceUrl: `https://quran.com/tafsirs/${fallback.resourceId}` }
   }
   if (!tafsir) return NextResponse.json({ error: 'Unsupported tafsir edition.' }, { status: 400 })
 

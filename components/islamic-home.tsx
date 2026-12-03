@@ -6,6 +6,8 @@ import { useRouter } from 'next/navigation'
 import { authClient, useSession } from '@/lib/auth-client'
 import type { SiteLanguage } from '@/lib/language'
 import RamadanSky from '@/components/ramadan-sky'
+import QuranExperience from '@/components/quran/quran-experience'
+import type { QuranLocale } from '@/lib/quran/i18n'
 import { tasbeehPhrases } from '@/lib/tasbeeh'
 import {
   ArrowLeft, ArrowUp, BookOpen, Bookmark, Check, ChevronDown, CloudSun, Compass, Copy,
@@ -16,8 +18,6 @@ import {
 } from 'lucide-react'
 
 type SurahInfo = { number: number; name: string; englishName: string; numberOfAyahs: number; revelationType: string }
-type Ayah = { number: number; numberInSurah: number; text: string }
-type Surah = { number: number; name: string; englishName: string; ayahs: Ayah[] }
 type IslamicData = { surahs: SurahInfo[]; timings: Record<string, string>; date: string; city: string; timezone: string }
 const fetcher = async (url: string) => {
   const response = await fetch(url)
@@ -54,7 +54,7 @@ const prayerIcons: Record<string, LucideIcon> = {
   Fajr: Sunrise, Sunrise: Sunrise, Dhuhr: Sun, Asr: CloudSun, Maghrib: Sunset, Isha: Moon,
 }
 const categories = [
-  { icon: 'quran', title: 'القرآن الكريم', subtitle: 'اقرأ واستمع مع التفسير', href: '/quran' },
+  { icon: 'quran', title: 'القرآن الكريم', subtitle: 'اقرأ واستمع مع التفسير', href: '#quran' },
   { icon: 'adhkar', title: 'الأذكار', subtitle: 'أذكار الصباح والمساء', href: '#adhkar' },
   { icon: 'prayer', title: 'مواقيت الصلاة', subtitle: 'مواقيت دقيقة حسب مدينتك', href: '#prayer' },
   { icon: 'duas', title: 'الأدعية', subtitle: 'أدعية مأثورة من القرآن والسنة', href: '#duas' },
@@ -115,7 +115,7 @@ const prayerLabels: [string, string, string][] = [
   ['Asr', 'العصر', 'Asr'], ['Maghrib', 'المغرب', 'Maghrib'], ['Isha', 'العشاء', 'Isha'],
 ]
 
-export default function IslamicHome({ initialTheme, initialLanguage, initialCount, initialTarget, initialDhikr }: { initialTheme: 'light' | 'dark'; initialLanguage: SiteLanguage; initialCount: number; initialTarget: number; initialDhikr: string }) {
+export default function IslamicHome({ initialTheme, initialLanguage, initialCount, initialTarget, initialDhikr, initialQuranLocale, initialSurah, initialAyah, isAdmin }: { initialTheme: 'light' | 'dark'; initialLanguage: SiteLanguage; initialCount: number; initialTarget: number; initialDhikr: string; initialQuranLocale: QuranLocale; initialSurah: number; initialAyah: number | null; isAdmin: boolean }) {
   const router = useRouter()
   const [theme, setTheme] = useState(initialTheme)
   const [language, setLanguage] = useState<SiteLanguage>(initialLanguage)
@@ -138,11 +138,6 @@ export default function IslamicHome({ initialTheme, initialLanguage, initialCoun
     const interval = window.setInterval(updateCurrentMinute, 60000)
     return () => window.clearInterval(interval)
   }, [])
-  const [surahNumber, setSurahNumber] = useState(1)
-  const [reciter, setReciter] = useState('ar.alafasy')
-  const [selectedVerse, setSelectedVerse] = useState<Ayah | null>(null)
-  const { data: surah } = useSWR<Surah>(`/api/quran/${surahNumber}`, fetcher)
-  const { data: tafsir, isLoading: tafsirLoading } = useSWR<{ text: string; source: string }>(selectedVerse ? `/api/tafsir/${selectedVerse.number}` : null, fetcher)
   const [count, setCount] = useState(initialCount)
   const [activeDhikr, setActiveDhikr] = useState(initialDhikr)
   const [activeAdhkarFilter, setActiveAdhkarFilter] = useState('الكل')
@@ -317,7 +312,7 @@ export default function IslamicHome({ initialTheme, initialLanguage, initialCoun
         <button className="mobile-menu icon-button" aria-label={menuOpen ? 'إغلاق القائمة' : 'فتح القائمة'} onClick={() => setMenuOpen(!menuOpen)}>{menuOpen ? <X /> : <Menu />}</button>
         <nav className={`nav-links ${menuOpen ? 'nav-open' : ''}`} aria-label="القائمة الرئيسية" dir={language === 'ar' ? 'rtl' : 'ltr'}>
           <a href="#home" onClick={() => setMenuOpen(false)}>{copy.home}</a>
-          <a href="/quran" onClick={() => setMenuOpen(false)}>{copy.quran}</a>
+          <a href="#quran" onClick={() => setMenuOpen(false)}>{copy.quran}</a>
           <a href="#contact" onClick={() => setMenuOpen(false)}>{copy.contact}</a>
           <a href="#about" onClick={() => setMenuOpen(false)}>{copy.about}</a>
         </nav>
@@ -355,12 +350,8 @@ export default function IslamicHome({ initialTheme, initialLanguage, initialCoun
         <div className="category-grid">{categories.map(item => <a className="category-card" key={item.title} href={item.href}><span className={`category-icon icon-${item.icon}`}>{(() => { const Icon = categoryIcons[item.icon]; return <Icon size={20} strokeWidth={1.8} /> })()}</span><span className="category-copy"><strong>{item.title}</strong><small>{item.subtitle}</small></span><ArrowLeft className="card-arrow" size={17} /></a>)}</div>
       </section>
 
-      <section className="section quran-section" id="quran">
-        <SectionTitle icon="quran" title="القرآن الكريم" subtitle="اقرأ واستمع — اختر السورة والقارئ" />
-        <div className="quran-selectors"><label>السورة<select value={surahNumber} onChange={event => { setSurahNumber(Number(event.target.value)); setSelectedVerse(null) }}>{live?.surahs?.map(item => <option key={item.number} value={item.number}>{item.number}. {surahLabel(item.name)}</option>) || <option value={1}>١. سورة الفاتحة</option>}</select></label><label>القارئ<select value={reciter} onChange={event => setReciter(event.target.value)}><option value="ar.alafasy">مشاري راشد العفاسي</option><option value="ar.abdurrahmaansudais">عبدالرحمن السديس</option></select></label></div>
-        <div className="surah-meta"><strong>{surah ? surahLabel(surah.name) : 'سورة الفاتحة'}</strong><span>·</span><span>{surah?.ayahs.length ?? 7} آية</span><span>·</span><span>{live?.surahs?.[surahNumber - 1]?.revelationType === 'Meccan' ? 'مكية' : 'مدنية'}</span></div>
-        <article className="quran-card"><div className="quran-card-head"><span>بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</span><span>استخدم زر التفسير بجوار كل آية</span></div><div className="ayah-text" lang="ar">{surah?.ayahs.map(ayah => <span className="ayah-unit" key={ayah.numberInSurah}><button type="button" className={`ayah-choice ${selectedVerse?.number === ayah.number ? 'ayah-selected' : ''}`} aria-label={`قراءة الآية ${ayah.numberInSurah}`} onClick={() => setSelectedVerse(ayah)}>{ayah.text}<span className="ayah-number">۞ {ayah.numberInSurah}</span></button><button type="button" className="ayah-tafsir-trigger" aria-label={`عرض تفسير الآية ${ayah.numberInSurah}`} onClick={() => setSelectedVerse(ayah)}><BookOpen size={14} aria-hidden="true" /><span>التفسير</span></button>{' '}</span>) ?? <p className="loading-text">جارٍ تحميل نص السورة من المصدر القرآني...</p>}</div><div className="quran-audio"><audio controls preload="none" src={`https://cdn.islamic.network/quran/audio-surah/128/${reciter}/${surahNumber}.mp3`} aria-label={`تلاوة ${surah ? surahLabel(surah.name) : 'سورة الفاتحة'} بصوت ${reciter === 'ar.alafasy' ? 'مشاري العفاسي' : 'عبدالرحمن السديس'}`} /><span>{reciter === 'ar.alafasy' ? 'تلاوة مشاري راشد العفاسي' : 'تلاوة عبدالرحمن السديس'}</span></div></article>
-        {selectedVerse && <aside className="tafsir-card" aria-live="polite"><div className="tafsir-head"><div><span className="small-tag">{tafsir?.source ?? 'التفسير الميسر'}</span><h3>{surah ? surahLabel(surah.name) : 'سورة الفاتحة'} · الآية {selectedVerse.numberInSurah}</h3></div><button className="icon-button" aria-label="إغلاق التفسير" onClick={() => setSelectedVerse(null)}><X size={17} /></button></div><p className="tafsir-verse">{selectedVerse.text}</p><p className="tafsir-content">{tafsirLoading ? 'جارٍ تحميل التفسير...' : tafsir?.text ?? 'تعذر تحميل التفسير الآن.'}</p><div className="tafsir-actions"><button className="button button-outline" onClick={() => copyText(selectedVerse.text)}><Copy size={15} /> نسخ الآية</button></div></aside>}
+      <section className="quran-home-section" id="quran" aria-label="القرآن الكريم">
+        <QuranExperience initialLocale={initialQuranLocale} controlledLocale={language} initialTheme={initialTheme} initialSurah={initialSurah} initialAyah={initialAyah} isAdmin={isAdmin} embedded />
       </section>
 
       <section className="section adhkar-section" id="adhkar">
